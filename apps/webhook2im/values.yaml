@@ -55,6 +55,8 @@ service:
 
 # 启用监控时抓取主进程汇总的指标端口
 monitor:
+  enabled: true
+  type: service
   port: metrics
 
 secrets:
