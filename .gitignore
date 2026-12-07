@@ -1,7 +1,50 @@
+# macOS / Windows
 .DS_Store
+._*
+Thumbs.db
+Desktop.ini
+
+# 截图
 .screenshots
 
+# 日志
 logs
 log
+.logs
+*.log
+
+# 运行时数据 / 本地环境变量
 data
 .env
+.env.*
+!.env.example
+
+# 编辑器 / IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# 临时文件
+tmp/
+temp/
+*.tmp
+*.bak
+*.orig
+*.rej
+
+# 压缩包
+*.tgz
+*.tar
+*.tar.gz
+*.zip
+*.7z
+
+# Helm 打包产物 / 依赖 / 本地缓存
+dist/
+charts/*/charts/
+charts/*/*.tgz
+*.prov
+.helm/
+.cache/helm/
