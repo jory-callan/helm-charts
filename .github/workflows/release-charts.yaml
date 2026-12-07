@@ -1,0 +1,49 @@
+name: Release Helm charts
+
+# 打任意 v* 标签即发布 charts/ 下的所有 chart（版本取自各自 Chart.yaml）。
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to GHCR
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" \
+            | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Package and push all charts
+        run: |
+          set -euo pipefail
+          owner="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          registry="oci://ghcr.io/${owner}/charts"
+          shopt -s nullglob
+          charts=(charts/*/Chart.yaml)
+          if [ "${#charts[@]}" -eq 0 ]; then
+            echo "charts/ 下没有 chart" >&2
+            exit 1
+          fi
+          mkdir -p dist
+          for chart_file in "${charts[@]}"; do
+            helm package "$(dirname "${chart_file}")" -d dist
+          done
+          {
+            echo "### 已发布 charts"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for pkg in dist/*.tgz; do
+            helm push "${pkg}" "${registry}"
+            chart_name="$(helm show chart "${pkg}" | awk '/^name:/{print $2}')"
+            chart_version="$(helm show chart "${pkg}" | awk '/^version:/{print $2}')"
+            echo "${registry}/${chart_name} --version ${chart_version}" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
