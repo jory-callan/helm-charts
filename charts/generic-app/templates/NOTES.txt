@@ -1,0 +1,53 @@
+{{- if .Values.banner.enabled }}
+{{- with .Values.banner.message }}
+{{ . }}
+{{- else }}
+Release {{ .Release.Name }} deployed successfully.
+{{- end }}
+{{- end }}
+
+Release:   {{ .Release.Name }}
+Namespace: {{ .Release.Namespace }}
+Chart:     {{ include "generic-app.chart" . }}
+Workload:  {{ .Values.workloadKind }}
+{{- if .Values.horizontalPodAutoscaler.enabled }}
+Replicas:  {{ .Values.horizontalPodAutoscaler.minReplicas }}-{{ .Values.horizontalPodAutoscaler.maxReplicas }} (managed by HorizontalPodAutoscaler)
+{{- else if eq .Values.workloadKind "StatefulSet" }}
+Replicas:  {{ .Values.statefulset.replicas }}
+{{- else }}
+Replicas:  {{ .Values.deployment.replicas }}
+{{- end }}
+{{- with (first .Values.podTemplate.spec.containers) }}
+Image:     {{ .image }}
+{{- end }}
+
+{{- if .Values.service.enabled }}
+Service:
+  {{ include "generic-app.fullname" . }}.{{ .Release.Namespace }}.svc:{{ (first .Values.service.ports).port }}
+{{- end }}
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+{{- $host := .host }}
+{{- $scheme := "http" }}
+{{- range $.Values.ingress.tls }}
+{{- if or (not .hosts) (has $host .hosts) }}
+{{- $scheme = "https" }}
+{{- end }}
+{{- end }}
+{{- if $host }}
+Ingress:   {{ $scheme }}://{{ $host }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.httpRoute.enabled }}
+{{- range .Values.httpRoute.hostnames }}
+HTTPRoute: http://{{ . }}
+{{- end }}
+{{- end }}
+{{- if .Values.monitor.enabled }}
+{{- if eq .Values.monitor.type "service" }}
+Monitoring: ServiceMonitor
+{{- else }}
+Monitoring: PodMonitor
+{{- end }}
+{{- end }}

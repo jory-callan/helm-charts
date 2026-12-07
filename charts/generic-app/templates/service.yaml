@@ -1,0 +1,40 @@
+{{- if .Values.service.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "generic-app.fullname" . }}
+  labels:
+    {{- include "generic-app.labels" . | nindent 4 }}
+  {{- $ann := include "generic-app.annotations" (dict "root" . "extra" .Values.service.annotations) }}
+  {{- with $ann }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    {{- toYaml .Values.service.ports | nindent 4 }}
+  selector:
+    {{- include "generic-app.selectorLabels" . | nindent 4 }}
+{{- end }}
+{{- if and .Values.service.enabled (eq .Values.workloadKind "StatefulSet") }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ default (printf "%s-headless" (include "generic-app.fullname" .)) .Values.statefulset.serviceName }}
+  labels:
+    {{- include "generic-app.labels" . | nindent 4 }}
+  {{- $ann := include "generic-app.annotations" (dict "root" . "extra" dict) }}
+  {{- with $ann }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    {{- toYaml .Values.service.ports | nindent 4 }}
+  selector:
+    {{- include "generic-app.selectorLabels" . | nindent 4 }}
+{{- end }}

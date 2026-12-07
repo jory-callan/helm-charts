@@ -1,0 +1,21 @@
+{{- range $cm := .Values.configMaps }}
+{{- if and (ne $cm.enabled false) (not $cm.existingName) $cm.files }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-%s" (include "generic-app.fullname" $) $cm.name }}
+  labels:
+    {{- include "generic-app.labels" $ | nindent 4 }}
+  {{- $ann := include "generic-app.annotations" (dict "root" $ "extra" dict) }}
+  {{- with $ann }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+data:
+  {{- range $f, $content := $cm.files }}
+  {{ $f }}: |
+    {{- $content | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}
