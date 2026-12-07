@@ -8,11 +8,14 @@ podTemplate:
   spec:
     containers:
       - name: app
-        image: ghcr.io/jory-callan/webhook2im:1.0.0
+        image: ghcr.io/jory-callan/webhook2im:1.1.0
         imagePullPolicy: IfNotPresent
         ports:
           - name: http
             containerPort: 3000
+            protocol: TCP
+          - name: metrics
+            containerPort: 9090
             protocol: TCP
         env:
           - name: CONFIG_PATH
@@ -45,6 +48,14 @@ service:
       port: 80
       targetPort: http
       protocol: TCP
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+      protocol: TCP
+
+# 启用监控时抓取主进程汇总的指标端口
+monitor:
+  port: metrics
 
 secrets:
   - name: config
