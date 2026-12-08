@@ -215,10 +215,8 @@ horizontalPodAutoscaler: {}
 # enabled 时 Pod 的 serviceAccountName 会自动指向该 SA（除非 podTemplate 中显式指定）。
 # 除 enabled / name 外，其余字段（automountServiceAccountToken、
 # imagePullSecrets、secrets 等）原样透传。
-# serviceAccount:
-#   enabled: false
-#   automountServiceAccountToken: false
-serviceAccount: {}
+serviceAccount:
+  enabled: true
 
 # 监控（PodMonitor / ServiceMonitor，各自独立开关）
 # 两者共用一套模板逻辑，kind 按 pod / service 区分。
