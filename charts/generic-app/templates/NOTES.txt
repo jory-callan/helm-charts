@@ -1,5 +1,10 @@
-{{- if .Values.banner.enabled }}
-{{- with .Values.banner.message }}
+{{- $dep := default dict .Values.deployment }}
+{{- $sts := default dict .Values.statefulset }}
+{{- $hpa := default dict .Values.horizontalPodAutoscaler }}
+{{- $m := default dict .Values.monitor }}
+{{- $banner := default dict .Values.banner }}
+{{- if $banner.enabled }}
+{{- with $banner.message }}
 {{ . }}
 {{- else }}
 Release {{ .Release.Name }} deployed successfully.
@@ -9,43 +14,45 @@ Release {{ .Release.Name }} deployed successfully.
 Release:   {{ .Release.Name }}
 Namespace: {{ .Release.Namespace }}
 Chart:     {{ include "generic-app.chart" . }}
-Workload:  {{ .Values.workloadKind }}
-{{- if .Values.horizontalPodAutoscaler.enabled }}
-Replicas:  {{ .Values.horizontalPodAutoscaler.minReplicas }}-{{ .Values.horizontalPodAutoscaler.maxReplicas }} (managed by HorizontalPodAutoscaler)
-{{- else if eq .Values.workloadKind "StatefulSet" }}
-Replicas:  {{ .Values.statefulset.replicas }}
+Workload:  {{ include "generic-app.workloadKind" . }}
+{{- if $hpa.enabled }}
+Replicas:  {{ default 1 $hpa.minReplicas }}-{{ default 5 $hpa.maxReplicas }} (managed by HorizontalPodAutoscaler)
+{{- else if eq (include "generic-app.workloadKind" .) "StatefulSet" }}
+Replicas:  {{ default 2 $sts.replicas }}
 {{- else }}
-Replicas:  {{ .Values.deployment.replicas }}
+Replicas:  {{ default 2 $dep.replicas }}
 {{- end }}
-{{- with (first .Values.podTemplate.spec.containers) }}
+{{- with (first (default (list) (default dict (default dict .Values.podTemplate).spec).containers)) }}
 Image:     {{ .image }}
 {{- end }}
 
-{{- if .Values.service.enabled }}
-Service:
-  {{ include "generic-app.fullname" . }}.{{ .Release.Namespace }}.svc:{{ (first .Values.service.ports).port }}
-{{- end }}
-{{- if .Values.ingress.enabled }}
-{{- range .Values.ingress.hosts }}
-{{- $host := .host }}
-{{- $scheme := "http" }}
-{{- range $.Values.ingress.tls }}
-{{- if or (not .hosts) (has $host .hosts) }}
-{{- $scheme = "https" }}
+{{- range $s := .Values.services }}
+{{- with (first (default (list) $s.ports)) }}
+Service:   {{ include "generic-app.resourceName" (dict "root" $ "name" $s.name) }}.{{ $.Release.Namespace }}.svc:{{ .port }}
 {{- end }}
 {{- end }}
-{{- if $host }}
-Ingress:   {{ $scheme }}://{{ $host }}
+{{- if eq (include "generic-app.workloadKind" .) "StatefulSet" }}
+Service:   {{ include "generic-app.headlessServiceName" . }}.{{ .Release.Namespace }}.svc (headless)
+{{- end }}
+
+{{- range $ing := .Values.ingresses }}
+{{- range $rule := default (list) $ing.spec.rules }}
+{{- with $rule.host }}
+Ingress:   {{ . }}
 {{- end }}
 {{- end }}
 {{- end }}
-{{- if .Values.httpRoute.enabled }}
-{{- range .Values.httpRoute.hostnames }}
-HTTPRoute: http://{{ . }}
+{{- $seen := dict }}
+{{- range $route := .Values.httpRoutes }}
+{{- range $route.spec.hostnames }}
+{{- if not (hasKey $seen .) }}
+{{- $_ := set $seen . true }}
+HTTPRoute: {{ . }}
 {{- end }}
 {{- end }}
-{{- if .Values.monitor.enabled }}
-{{- if eq .Values.monitor.type "service" }}
+{{- end }}
+{{- if $m.enabled }}
+{{- if eq (default "service" $m.type) "service" }}
 Monitoring: ServiceMonitor
 {{- else }}
 Monitoring: PodMonitor

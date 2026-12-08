@@ -1,40 +1,16 @@
-{{- if .Values.ingress.enabled }}
+{{- range $ing := default (list) .Values.ingresses }}
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "generic-app.fullname" . }}
+  name: {{ include "generic-app.resourceName" (dict "root" $ "name" $ing.name) }}
   labels:
-    {{- include "generic-app.labels" . | nindent 4 }}
-  {{- $ann := include "generic-app.annotations" (dict "root" . "extra" .Values.ingress.annotations) }}
+    {{- include "generic-app.labelsWith" (dict "root" $ "extra" $ing.labels) | nindent 4 }}
+  {{- $ann := include "generic-app.annotations" (dict "root" $ "extra" $ing.annotations) }}
   {{- with $ann }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
 spec:
-  {{- with .Values.ingress.className }}
-  ingressClassName: {{ . }}
-  {{- end }}
-  {{- with .Values.ingress.tls }}
-  tls:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  rules:
-    {{- range .Values.ingress.hosts }}
-    {{- if .host }}
-    - host: {{ .host | quote }}
-      http:
-    {{- else }}
-    - http:
-    {{- end }}
-        paths:
-          {{- range .paths }}
-          - path: {{ .path | default "/" | quote }}
-            pathType: {{ .pathType | default "Prefix" }}
-            backend:
-              service:
-                name: {{ include "generic-app.fullname" $ }}
-                port:
-                  name: {{ (first $.Values.service.ports).name }}
-          {{- end }}
-    {{- end }}
+  {{- toYaml $ing.spec | nindent 2 }}
 {{- end }}

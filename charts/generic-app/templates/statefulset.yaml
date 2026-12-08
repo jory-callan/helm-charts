@@ -1,5 +1,9 @@
 {{- include "generic-app.validate" . -}}
-{{- if eq .Values.workloadKind "StatefulSet" }}
+{{- if eq (include "generic-app.workloadKind" .) "StatefulSet" }}
+{{- $sts := default dict .Values.statefulset -}}
+{{- $hpa := default dict .Values.horizontalPodAutoscaler -}}
+{{- $replicas := 2 -}}
+{{- if not (kindIs "invalid" $sts.replicas) -}}{{- $replicas = $sts.replicas -}}{{- end }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -12,25 +16,25 @@ metadata:
     {{- . | nindent 4 }}
   {{- end }}
 spec:
-  serviceName: {{ default (printf "%s-headless" (include "generic-app.fullname" .)) .Values.statefulset.serviceName }}
-  {{- if not .Values.horizontalPodAutoscaler.enabled }}
-  replicas: {{ .Values.statefulset.replicas }}
+  serviceName: {{ include "generic-app.headlessServiceName" . }}
+  {{- if not $hpa.enabled }}
+  replicas: {{ $replicas }}
   {{- end }}
-  podManagementPolicy: {{ .Values.statefulset.podManagementPolicy }}
+  podManagementPolicy: {{ default "OrderedReady" $sts.podManagementPolicy }}
   selector:
     matchLabels:
       {{- include "generic-app.selectorLabels" . | nindent 6 }}
-  {{- with .Values.statefulset.updateStrategy }}
+  {{- with $sts.updateStrategy }}
   updateStrategy:
     {{- toYaml . | nindent 4 }}
   {{- end }}
-  {{- with .Values.statefulset.persistentVolumeClaimRetentionPolicy }}
+  {{- with $sts.persistentVolumeClaimRetentionPolicy }}
   persistentVolumeClaimRetentionPolicy:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   template:
     {{- include "generic-app.podTemplate" . | nindent 4 }}
-  {{- with .Values.statefulset.volumeClaimTemplates }}
+  {{- with $sts.volumeClaimTemplates }}
   volumeClaimTemplates:
     {{- toYaml . | nindent 4 }}
   {{- end }}

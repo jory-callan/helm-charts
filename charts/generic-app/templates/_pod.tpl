@@ -2,6 +2,7 @@
 {{- define "generic-app.podTemplate" -}}
 {{- $root := . -}}
 {{- $pod := deepCopy .Values.podTemplate -}}
+{{- $podMeta := default dict $pod.metadata -}}
 {{- $spec := $pod.spec -}}
 
 {{/* serviceAccountName 仅在用户未显式填写时注入，避免静默覆盖 */}}
@@ -61,13 +62,13 @@
 {{- end -}}
 
 {{/* 可选 checksum/config：配置变更触发滚动更新 */}}
-{{- $podAnn := deepCopy (default dict $pod.metadata.annotations) -}}
+{{- $podAnn := deepCopy (default dict $podMeta.annotations) -}}
 {{- if .Values.rolloutOnConfigChange -}}
 {{- $_ := set $podAnn "checksum/config" (toYaml (dict "configMaps" .Values.configMaps "secrets" .Values.secrets) | sha256sum) -}}
 {{- end -}}
 
 {{/* pod 标签：selector 保留键不允许被 podTemplate.metadata.labels 覆盖 */}}
-{{- $podLabels := omit (default dict $pod.metadata.labels) "app.kubernetes.io/name" "app.kubernetes.io/instance" -}}
+{{- $podLabels := omit (default dict $podMeta.labels) "app.kubernetes.io/name" "app.kubernetes.io/instance" -}}
 metadata:
   labels:
     {{- include "generic-app.selectorLabels" . | nindent 4 }}

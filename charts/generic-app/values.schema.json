@@ -43,7 +43,10 @@
       "additionalProperties": false,
       "properties": {
         "replicas": { "type": "integer", "minimum": 0 },
-        "serviceName": { "type": "string" },
+        "serviceName": {
+          "type": "string",
+          "description": "headless Service 的基础名；留空使用 fullname，实际资源名为 <该值>-headless。"
+        },
         "podManagementPolicy": {
           "type": "string",
           "enum": ["OrderedReady", "Parallel"]
@@ -139,6 +142,11 @@
         "required": ["name"],
         "properties": {
           "name": { "type": "string", "minLength": 1 },
+          "type": {
+            "type": "string",
+            "default": "Opaque",
+            "description": "原样透传的 Secret type，默认 Opaque。"
+          },
           "enabled": { "type": "boolean" },
           "mountPath": { "type": "string" },
           "subPath": { "type": "string" },
@@ -150,106 +158,93 @@
         }
       }
     },
-    "service": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "type": {
-          "type": "string",
-          "enum": ["ClusterIP", "NodePort", "LoadBalancer"]
-        },
-        "annotations": {
-          "type": "object",
-          "additionalProperties": { "type": "string" }
-        },
-        "ports": {
-          "type": "array",
-          "items": {
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "资源名后缀：<fullname>-<name>，留空为 <fullname>。"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["ClusterIP", "NodePort", "LoadBalancer"]
+          },
+          "annotations": {
             "type": "object",
-            "additionalProperties": false,
-            "required": ["port"],
-            "properties": {
-              "name": { "type": "string" },
-              "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-              "targetPort": { "type": ["integer", "string"] },
-              "nodePort": { "type": "integer", "minimum": 1, "maximum": 65535 },
-              "protocol": { "type": "string", "enum": ["TCP", "UDP", "SCTP"] },
-              "appProtocol": { "type": "string" }
-            }
-          }
-        }
-      }
-    },
-    "ingress": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "className": { "type": "string" },
-        "annotations": {
-          "type": "object",
-          "additionalProperties": { "type": "string" }
-        },
-        "hosts": {
-          "type": "array",
-          "items": {
+            "additionalProperties": { "type": "string" }
+          },
+          "labels": {
             "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "host": { "type": "string" },
-              "paths": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "path": { "type": "string" },
-                    "pathType": {
-                      "type": "string",
-                      "enum": [
-                        "Prefix",
-                        "Exact",
-                        "ImplementationSpecific"
-                      ]
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "tls": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "secretName": { "type": "string" },
-              "hosts": {
-                "type": "array",
-                "items": { "type": "string" }
+            "additionalProperties": { "type": "string" }
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["port"],
+              "properties": {
+                "name": { "type": "string" },
+                "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                "targetPort": { "type": ["integer", "string"] },
+                "nodePort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                "protocol": { "type": "string", "enum": ["TCP", "UDP", "SCTP"] },
+                "appProtocol": { "type": "string" }
               }
             }
           }
         }
       }
     },
-    "httpRoute": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "annotations": {
-          "type": "object",
-          "additionalProperties": { "type": "string" }
-        },
-        "hostnames": {
-          "type": "array",
-          "items": { "type": "string" }
-        },
-        "parentRefs": { "type": "array", "items": { "type": "object" } },
-        "rules": { "type": "array", "items": { "type": "object" } }
+    "ingresses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["spec"],
+        "properties": {
+          "name": { "type": "string" },
+          "annotations": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "spec": {
+            "type": "object",
+            "description": "原样透传的 Ingress spec。",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "httpRoutes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["spec"],
+        "properties": {
+          "name": { "type": "string" },
+          "annotations": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "labels": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "spec": {
+            "type": "object",
+            "description": "原样透传的 Gateway API HTTPRoute spec。",
+            "additionalProperties": true
+          }
+        }
       }
     },
     "monitor": {
@@ -281,7 +276,7 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "minAvailable": {
-          "description": "与 maxUnavailable 互斥；默认使用本字段。",
+          "description": "与 maxUnavailable 互斥；默认 1。",
           "type": ["integer", "string", "null"]
         },
         "maxUnavailable": {
@@ -295,7 +290,7 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "minReplicas": { "type": "integer", "minimum": 0 },
+        "minReplicas": { "type": "integer", "minimum": 1 },
         "maxReplicas": { "type": "integer", "minimum": 1 },
         "behavior": { "type": "object" },
         "metrics": { "type": "array", "items": { "type": "object" } }

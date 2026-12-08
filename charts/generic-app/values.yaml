@@ -1,195 +1,118 @@
 # 通用应用部署 chart（与具体应用无关）
-# 通过 podTemplate 直接描述 PodSpec；ConfigMap / Secret 用数组声明，
-# 配置了 mountPath 的项会自动挂载到所有容器（含 initContainers）。
+# 除 podTemplate.spec.containers 外，所有字段均可省略；默认值由模板提供，不在本文件重复：
+#   workloadKind=Deployment、replicas=2、service.type=ClusterIP、Secret.type=Opaque、
+#   PDB enabled=true/minAvailable=1、HPA minReplicas=1/maxReplicas=5/CPU 80%。
 
-# ── 通用 ────────────────────────────────────────────────
 nameOverride: ""
 fullnameOverride: ""
 
+# 应用到所有资源的额外标签/注解。
+# labels 中禁止出现 selector 保留键（app.kubernetes.io/name、app.kubernetes.io/instance）。
 common:
-  # 应用到所有资源的额外标签/注解。
-  # labels 中禁止出现 selector 保留键（填写会被直接拒绝）：
-  #   app.kubernetes.io/name、app.kubernetes.io/instance
-  # selector 创建后不可变，允许覆盖会导致后续升级失败。
   labels: {}
   annotations: {}
 
-# 配置变更时是否重新计算 pod 注解 checksum/config 以触发滚动更新。
-# 应用支持配置热加载时保持 false；否则设为 true。
-rolloutOnConfigChange: false
+# 配置变更时是否计算 checksum/config 触发滚动更新；应用支持热加载时保持 false。
+# rolloutOnConfigChange: false
 
-# ── 工作负载类型 ────────────────────────────────────────
-# 只能是 Deployment 或 StatefulSet（二选一）：
-# 二者共用同一套 selector 与 Service，同时启用会争抢 Pod。
-workloadKind: Deployment
+# Deployment 或 StatefulSet
+# workloadKind: Deployment
 
-# workloadKind=Deployment 时生效
-deployment:
-  replicas: 1
-  revisionHistoryLimit: 10
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
-
-# workloadKind=StatefulSet 时生效
-statefulset:
-  replicas: 1
-  # 留空 -> 使用 <fullname>-headless。
-  # 指向外部既有 headless Service 时填写其名称，并设 service.enabled=false。
-  serviceName: ""
-  podManagementPolicy: OrderedReady
-  updateStrategy:
-    type: RollingUpdate
-  volumeClaimTemplates: []
-  persistentVolumeClaimRetentionPolicy: {}
-
-# ── PodTemplate（对齐 PodSpec，可填写任意字段）──────────
+# ── Pod 模板（PodSpec 原样透传）────────────────────────
 podTemplate:
-  metadata:
-    labels: {}
-    annotations: {}
   spec:
     containers:
       - name: app
-        # 通用占位镜像；部署时替换为你的应用镜像。
         image: nginx:stable
-        imagePullPolicy: IfNotPresent
         ports:
           - name: http
             containerPort: 80
             protocol: TCP
-        resources:
-          limits:
-            cpu: 500m
-            memory: 256Mi
-          requests:
-            cpu: 50m
-            memory: 64Mi
-        livenessProbe:
-          httpGet:
-            path: /
-            port: http
-          initialDelaySeconds: 5
-          periodSeconds: 15
-        readinessProbe:
-          httpGet:
-            path: /
-            port: http
-          initialDelaySeconds: 3
-          periodSeconds: 10
-    # 其余 PodSpec 字段按需直接填写，模板原样透传：
-    # imagePullSecrets / securityContext / nodeSelector / tolerations / affinity /
-    # topologySpreadConstraints / priorityClassName / terminationGracePeriodSeconds /
-    # initContainers …
-    # 注意：未显式填写 serviceAccountName 时由 serviceAccount 配置注入；
-    #       配置了 mountPath 的 ConfigMap / Secret 会自动挂载到所有容器。
+# 其余 PodSpec 字段直接填写：resources / probes / env / securityContext / volumes /
+# initContainers / imagePullSecrets / nodeSelector / tolerations …
+# 配置了 mountPath 的 configMaps / secrets 会自动挂载到所有容器。
 
-# ── ServiceAccount ──────────────────────────────────────
-serviceAccount:
-  create: true
-  name: ""                      # create=false 时可指定已有 SA
-  # 若在 podTemplate.spec.serviceAccountName 显式指定了 SA，可将 create 设为 false，避免创建多余 SA。
-  annotations: {}
-  # 默认不挂载 API 访问令牌（多数应用不需要，遵循最小权限）。
-  automountServiceAccountToken: false
+# ── Service（数组，每项一个 Service，按 type 区分）────
+# name 省略 -> 资源名 <fullname>；否则 <fullname>-<name>。
+# services:
+#   - name: ""
+#     type: ClusterIP
+#     annotations: {}
+#     labels: {}
+#     ports:
+#       - name: http
+#         port: 80
+#         targetPort: http
+#         protocol: TCP
 
-# ── ConfigMap（数组）────────────────────────────────────
-# 每项：name / mountPath / subPath / existingName / files / enabled
-# - mountPath 为空：只创建，不挂载
-# - existingName 非空：复用已有 ConfigMap，不再创建
-# - name 与 mountPath 在所有 configMaps / secrets 之间必须唯一
-configMaps: []
+# ── Ingress（数组，spec 完全透传）──────────────────────
+# ingresses:
+#   - name: main
+#     annotations: {}
+#     labels: {}
+#     spec:
+#       ingressClassName: nginx
+#       rules:
+#         - host: example.local
+#           http:
+#             paths:
+#               - path: /
+#                 pathType: Prefix
+#                 backend:
+#                   service:
+#                     name: <fullname>
+#                     port: { name: http }
 
-# ── Secret（数组，敏感配置）─────────────────────────────
-# 每项：name / mountPath / subPath / existingName / stringData / enabled
-secrets: []
+# ── HTTPRoute（数组，spec 完全透传）────────────────────
+# httpRoutes:
+#   - name: main
+#     spec:
+#       parentRefs: [{ name: my-gateway, namespace: infra-gateway, sectionName: https }]
+#       hostnames: [example.local]
+#       rules:
+#         - matches: [{ path: { type: PathPrefix, value: / } }]
+#           backendRefs: [{ name: <fullname>, port: 80 }]
 
-# ── Service ─────────────────────────────────────────────
-service:
-  enabled: true
-  type: ClusterIP
-  annotations: {}
-  ports:
-    - name: http
-      port: 80
-      targetPort: http
-      protocol: TCP
+# ── ServiceAccount ─────────────────────────────────────
+# serviceAccount:
+#   create: true          # 默认 true
+#   name: ""
+#   annotations: {}
+#   automountServiceAccountToken: false
 
-# ── Ingress ─────────────────────────────────────────────
-# enabled=true 要求 service.enabled=true，且 service.ports[0].name 存在。
-ingress:
-  enabled: false
-  className: nginx
-  annotations: {}
-  # host 留空表示不生成 host 字段（匹配所有主机）。
-  hosts:
-    - host: example.local
-      paths:
-        - path: /
-          pathType: Prefix
-  # 形如 [{ secretName: tls-secret, hosts: [example.local] }]
-  tls: []
+# ── ConfigMap / Secret（数组）──────────────────────────
+# 每项：name / mountPath / subPath / existingName / enabled
+# Secret 额外支持 type（默认 Opaque）；stringData 原样透传。
+# configMaps: []
+# secrets:
+#   - name: config
+#     type: Opaque
+#     mountPath: /app/config
+#     stringData:
+#       config.yaml: |
+#         key: value
 
-# ── HTTPRoute (Gateway API) ─────────────────────────────
-# rules 留空时自动生成「/ -> 本 chart Service」，此时要求 service.enabled=true。
-httpRoute:
-  enabled: false
-  annotations: {}
-  hostnames:
-    - example.local
-  parentRefs:
-    - name: my-gateway
-      namespace: default
-      sectionName: http
-  rules: []
+# ── 监控（ServiceMonitor / PodMonitor）────────────────
+# enabled=true 时：type=service 需要 services 中存在名为 metrics 的端口（或显式 monitor.port）；
+# type=pod 取第一个容器的第一个端口名（或显式 monitor.port）。
+# monitor:
+#   enabled: true
+#   type: service
+#   port: metrics
+#   path: /metrics
+#   interval: 30s
 
-# ── 监控（ServiceMonitor / PodMonitor）──────────────────
-# type 只能是 service 或 pod（互斥，同一 Pod 重复采集没有意义）：
-# - service：经 Service 稳定发现，要求 service.enabled=true
-# - pod：按 Pod 抓取，适用于没有 Service 的场景
-# port 留空时：service 取 service.ports[0].name；pod 取第一个容器的第一个端口名。
-# 两种情况都要求对应端口已命名，否则渲染阶段直接报错（不会生成空端口）。
-monitor:
-  enabled: false
-  type: service
-  annotations: {}
-  labels: {}
-  port: ""
-  interval: 30s
-  scrapeTimeout: ""
-  path: /metrics
-  scheme: http
-  relabelings: []
-  metricRelabelings: []
+# ── PodDisruptionBudget / HPA ──────────────────────────
+# podDisruptionBudget:
+#   enabled: true         # 默认 true
+#   minAvailable: 1       # 默认 1；显式 maxUnavailable 时优先生效
+# horizontalPodAutoscaler:
+#   enabled: false
+#   minReplicas: 1        # 默认 1
+#   maxReplicas: 5        # 默认 5
+#   metrics: []           # 留空默认 CPU 80%
 
-# ── PodDisruptionBudget ─────────────────────────────────
-# minAvailable 与 maxUnavailable 互斥，只生效一个：
-# 显式设置 maxUnavailable（非 null）时优先使用它，否则使用 minAvailable。
-# 两者都为 null 时渲染失败。百分比可用字符串表示，例如 "50%"。
-podDisruptionBudget:
-  enabled: true
-  minAvailable: 1
-  maxUnavailable: null
-
-# ── HorizontalPodAutoscaler ─────────────────────────────
-# enabled=true 时不再渲染 Deployment/StatefulSet 的 replicas，交由 HPA 管理。
-horizontalPodAutoscaler:
-  enabled: false
-  minReplicas: 1
-  maxReplicas: 5
-  behavior: {}
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: 80
-
-# ── 安装后打印 banner ───────────────────────────────────
-# 仅控制顶部 banner；下方的 Release / Service 等信息始终打印。
-banner:
-  enabled: true
-  message: ""
+# ── banner ─────────────────────────────────────────────
+# banner:
+#   enabled: false
+#   message: ""

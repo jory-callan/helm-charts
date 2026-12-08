@@ -1,5 +1,11 @@
 {{- include "generic-app.validate" . -}}
-{{- if eq .Values.workloadKind "Deployment" }}
+{{- if eq (include "generic-app.workloadKind" .) "Deployment" }}
+{{- $dep := default dict .Values.deployment -}}
+{{- $hpa := default dict .Values.horizontalPodAutoscaler -}}
+{{- $replicas := 2 -}}
+{{- if not (kindIs "invalid" $dep.replicas) -}}{{- $replicas = $dep.replicas -}}{{- end -}}
+{{- $history := 10 -}}
+{{- if not (kindIs "invalid" $dep.revisionHistoryLimit) -}}{{- $history = $dep.revisionHistoryLimit -}}{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,14 +18,14 @@ metadata:
     {{- . | nindent 4 }}
   {{- end }}
 spec:
-  {{- if not .Values.horizontalPodAutoscaler.enabled }}
-  replicas: {{ .Values.deployment.replicas }}
+  {{- if not $hpa.enabled }}
+  replicas: {{ $replicas }}
   {{- end }}
-  revisionHistoryLimit: {{ .Values.deployment.revisionHistoryLimit }}
+  revisionHistoryLimit: {{ $history }}
   selector:
     matchLabels:
       {{- include "generic-app.selectorLabels" . | nindent 6 }}
-  {{- with .Values.deployment.strategy }}
+  {{- with $dep.strategy }}
   strategy:
     {{- toYaml . | nindent 4 }}
   {{- end }}

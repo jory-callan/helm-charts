@@ -1,28 +1,17 @@
 {{/*
 ServiceMonitor / PodMonitor 二合一：
 两者仅 kind、endpoints 字段名、默认端口来源不同，合并后可避免重复维护。
-端口校验在 generic-app.validate 中完成，这里不会产生空端口。
 */}}
-{{- $m := .Values.monitor }}
+{{- $m := default dict .Values.monitor -}}
 {{- if $m.enabled }}
-{{- $isService := eq $m.type "service" }}
-{{- $port := $m.port }}
-{{- if not $port }}
-{{- if $isService }}
-{{- $port = (first .Values.service.ports).name }}
-{{- else }}
-{{- $port = (first (first .Values.podTemplate.spec.containers).ports).name }}
-{{- end }}
-{{- end }}
+{{- $isService := eq (default "service" $m.type) "service" }}
+{{- $port := include "generic-app.monitorPort" . }}
 apiVersion: monitoring.coreos.com/v1
 kind: {{ if $isService }}ServiceMonitor{{ else }}PodMonitor{{ end }}
 metadata:
   name: {{ include "generic-app.fullname" . }}
   labels:
-    {{- include "generic-app.labels" . | nindent 4 }}
-    {{- with $m.labels }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
+    {{- include "generic-app.labelsWith" (dict "root" . "extra" $m.labels) | nindent 4 }}
   {{- $ann := include "generic-app.annotations" (dict "root" . "extra" $m.annotations) }}
   {{- with $ann }}
   annotations:
@@ -34,9 +23,9 @@ spec:
       {{- include "generic-app.selectorLabels" . | nindent 6 }}
   {{ if $isService }}endpoints{{ else }}podMetricsEndpoints{{ end }}:
     - port: {{ $port | quote }}
-      path: {{ $m.path }}
-      interval: {{ $m.interval }}
-      scheme: {{ $m.scheme }}
+      path: {{ default "/metrics" $m.path }}
+      interval: {{ default "30s" $m.interval }}
+      scheme: {{ default "http" $m.scheme }}
       {{- with $m.scrapeTimeout }}
       scrapeTimeout: {{ . }}
       {{- end }}

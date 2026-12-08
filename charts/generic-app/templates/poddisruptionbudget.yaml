@@ -1,4 +1,7 @@
-{{- if .Values.podDisruptionBudget.enabled }}
+{{- $pdb := default dict .Values.podDisruptionBudget }}
+{{- $enabled := true }}
+{{- if kindIs "bool" $pdb.enabled }}{{ $enabled = $pdb.enabled }}{{ end }}
+{{- if $enabled }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -10,12 +13,12 @@ metadata:
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
-{{/* minAvailable / maxUnavailable 互斥：显式设置 maxUnavailable 时优先 */}}
+{{/* minAvailable / maxUnavailable 互斥：显式设置 maxUnavailable 时优先，否则 minAvailable 默认 1 */}}
 spec:
-  {{- if kindIs "invalid" .Values.podDisruptionBudget.maxUnavailable }}
-  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  {{- if not (kindIs "invalid" $pdb.maxUnavailable) }}
+  maxUnavailable: {{ $pdb.maxUnavailable }}
   {{- else }}
-  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
+  minAvailable: {{ $pdb.minAvailable | default 1 }}
   {{- end }}
   selector:
     matchLabels:

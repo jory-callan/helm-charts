@@ -1,28 +1,36 @@
-{{- if .Values.service.enabled }}
+{{- $names := dict -}}
+{{- range $s := default (list) .Values.services }}
+{{- $name := include "generic-app.resourceName" (dict "root" $ "name" $s.name) -}}
+{{- $_ := set $names $name true }}
+---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "generic-app.fullname" . }}
+  name: {{ $name }}
   labels:
-    {{- include "generic-app.labels" . | nindent 4 }}
-  {{- $ann := include "generic-app.annotations" (dict "root" . "extra" .Values.service.annotations) }}
+    {{- include "generic-app.labelsWith" (dict "root" $ "extra" $s.labels) | nindent 4 }}
+  {{- $ann := include "generic-app.annotations" (dict "root" $ "extra" $s.annotations) }}
   {{- with $ann }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
 spec:
-  type: {{ .Values.service.type }}
+  type: {{ default "ClusterIP" $s.type }}
+  {{- with $s.ports }}
   ports:
-    {{- toYaml .Values.service.ports | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   selector:
-    {{- include "generic-app.selectorLabels" . | nindent 4 }}
+    {{- include "generic-app.selectorLabels" $ | nindent 4 }}
 {{- end }}
-{{- if and .Values.service.enabled (eq .Values.workloadKind "StatefulSet") }}
+{{- if eq (include "generic-app.workloadKind" .) "StatefulSet" }}
+{{- $headless := include "generic-app.headlessServiceName" . }}
+{{- if not (hasKey $names $headless) }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ default (printf "%s-headless" (include "generic-app.fullname" .)) .Values.statefulset.serviceName }}
+  name: {{ $headless }}
   labels:
     {{- include "generic-app.labels" . | nindent 4 }}
   {{- $ann := include "generic-app.annotations" (dict "root" . "extra" dict) }}
@@ -33,8 +41,11 @@ metadata:
 spec:
   clusterIP: None
   publishNotReadyAddresses: true
+  {{- with (first (default (list) .Values.services)).ports }}
   ports:
-    {{- toYaml .Values.service.ports | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   selector:
     {{- include "generic-app.selectorLabels" . | nindent 4 }}
+{{- end }}
 {{- end }}
