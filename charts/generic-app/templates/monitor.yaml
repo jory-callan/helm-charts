@@ -1,40 +1,48 @@
-{{/*
-ServiceMonitor / PodMonitor 二合一：
-两者仅 kind、endpoints 字段名、默认端口来源不同，合并后可避免重复维护。
-*/}}
-{{- $m := default dict .Values.monitor -}}
-{{- if $m.enabled }}
-{{- $isService := eq (default "service" $m.type) "service" }}
-{{- $port := include "generic-app.monitorPort" . }}
+{{- $pod := default dict .Values.monitor.pod }}
+{{- $service := default dict .Values.monitor.service }}
+{{- if $pod.enabled }}
+{{- $spec := deepCopy ($pod.spec | default dict) }}
+{{- $_ := unset $spec "selector" }}
+---
 apiVersion: monitoring.coreos.com/v1
-kind: {{ if $isService }}ServiceMonitor{{ else }}PodMonitor{{ end }}
+kind: PodMonitor
 metadata:
-  name: {{ include "generic-app.fullname" . }}
+  name: {{ default (include "generic-app.name" .) $pod.name }}
+  namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "generic-app.labelsWith" (dict "root" . "extra" $m.labels) | nindent 4 }}
-  {{- $ann := include "generic-app.annotations" (dict "root" . "extra" $m.annotations) }}
-  {{- with $ann }}
+    {{- include "generic-app.labels" . | nindent 4 }}
+  {{- with .Values.common.annotations }}
   annotations:
-    {{- . | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
   selector:
     matchLabels:
       {{- include "generic-app.selectorLabels" . | nindent 6 }}
-  {{ if $isService }}endpoints{{ else }}podMetricsEndpoints{{ end }}:
-    - port: {{ $port | quote }}
-      path: {{ default "/metrics" $m.path }}
-      interval: {{ default "30s" $m.interval }}
-      scheme: {{ default "http" $m.scheme }}
-      {{- with $m.scrapeTimeout }}
-      scrapeTimeout: {{ . }}
-      {{- end }}
-      {{- with $m.relabelings }}
-      relabelings:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      {{- with $m.metricRelabelings }}
-      metricRelabelings:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+  {{- with $spec }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}
+{{- if $service.enabled }}
+{{- $spec := deepCopy ($service.spec | default dict) }}
+{{- $_ := unset $spec "selector" }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ default (include "generic-app.name" .) $service.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "generic-app.labels" . | nindent 4 }}
+  {{- with .Values.common.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "generic-app.selectorLabels" . | nindent 6 }}
+  {{- with $spec }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
 {{- end }}

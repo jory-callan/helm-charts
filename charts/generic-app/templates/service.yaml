@@ -1,51 +1,24 @@
-{{- $names := dict -}}
-{{- range $s := default (list) .Values.services }}
-{{- $name := include "generic-app.resourceName" (dict "root" $ "name" $s.name) -}}
-{{- $_ := set $names $name true }}
+{{- range $item := .Values.services }}
+{{- if $item.enabled }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ $name }}
+  name: {{ $item.name }}
+  namespace: {{ $.Release.Namespace }}
   labels:
-    {{- include "generic-app.labelsWith" (dict "root" $ "extra" $s.labels) | nindent 4 }}
-  {{- $ann := include "generic-app.annotations" (dict "root" $ "extra" $s.annotations) }}
-  {{- with $ann }}
+    {{- include "generic-app.labels" $ | nindent 4 }}
+  {{- with merge (deepCopy ($item.annotations | default dict)) ($.Values.common.annotations | default dict) }}
   annotations:
-    {{- . | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  type: {{ default "ClusterIP" $s.type }}
-  {{- with $s.ports }}
-  ports:
-    {{- toYaml . | nindent 4 }}
+  {{- $spec := deepCopy ($item.spec | default dict) }}
+  {{- $_ := unset $spec "selector" }}
+  {{- with $spec }}
+  {{- toYaml . | nindent 2 }}
   {{- end }}
   selector:
     {{- include "generic-app.selectorLabels" $ | nindent 4 }}
-{{- end }}
-{{- if eq (include "generic-app.workloadKind" .) "StatefulSet" }}
-{{- $headless := include "generic-app.headlessServiceName" . }}
-{{- if not (hasKey $names $headless) }}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ $headless }}
-  labels:
-    {{- include "generic-app.labels" . | nindent 4 }}
-  {{- $ann := include "generic-app.annotations" (dict "root" . "extra" dict) }}
-  {{- with $ann }}
-  annotations:
-    {{- . | nindent 4 }}
-  {{- end }}
-spec:
-  clusterIP: None
-  publishNotReadyAddresses: true
-  {{- with (first (default (list) .Values.services)).ports }}
-  ports:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  selector:
-    {{- include "generic-app.selectorLabels" . | nindent 4 }}
 {{- end }}
 {{- end }}

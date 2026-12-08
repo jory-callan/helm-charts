@@ -1,60 +1,81 @@
-{{- $dep := default dict .Values.deployment }}
-{{- $sts := default dict .Values.statefulset }}
-{{- $hpa := default dict .Values.horizontalPodAutoscaler }}
-{{- $m := default dict .Values.monitor }}
-{{- $banner := default dict .Values.banner }}
-{{- if $banner.enabled }}
-{{- with $banner.message }}
-{{ . }}
-{{- else }}
-Release {{ .Release.Name }} deployed successfully.
+{{- $name := include "generic-app.name" . -}}
+{{- $workloadSpec := default dict .Values.workload.spec -}}
+{{- $replicas := $workloadSpec.replicas -}}
+{{- if .Values.banner.enabled }}
+{{ .Values.banner.message }}
 {{- end }}
+Release  : {{ .Release.Name }}
+Chart    : {{ .Chart.Name }}-{{ .Chart.Version }}
+Workload : {{ .Values.workload.kind }}/{{ $name }} (namespace: {{ .Release.Namespace }})
+{{- if eq .Values.workload.kind "StatefulSet" }}
+Headless : Service/{{ $workloadSpec.serviceName | default (printf "%s-headless" $name) }}
+{{- end }}
+{{- with .Values.podTemplate.spec.containers }}
+
+Images:
+{{- range . }}
+  - {{ .name }}: {{ .image }}
+{{- end }}
+{{- end }}
+{{- $services := list }}
+{{- range .Values.services }}{{ if .enabled }}{{ $services = append $services . }}{{ end }}{{ end }}
+{{- with $services }}
+
+Services:
+{{- range . }}
+  - {{ .name }} ({{ dig "spec" "type" "ClusterIP" . }})
+{{- end }}
+{{- end }}
+{{- $ingresses := list }}
+{{- range .Values.ingresses }}{{ if .enabled }}{{ $ingresses = append $ingresses . }}{{ end }}{{ end }}
+{{- with $ingresses }}
+
+Ingress hosts:
+{{- range . }}
+{{- range dig "spec" "rules" (list) . }}
+  - {{ .host | default "*" }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $routes := list }}
+{{- range .Values.httpRoutes }}{{ if .enabled }}{{ $routes = append $routes . }}{{ end }}{{ end }}
+{{- with $routes }}
+
+HTTPRoute hosts:
+{{- range . }}
+{{- range (.spec.hostnames | default (list)) }}
+  - {{ . }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $monitorPod := default dict .Values.monitor.pod }}
+{{- $monitorService := default dict .Values.monitor.service }}
+{{- if or $monitorPod.enabled $monitorService.enabled }}
+
+Monitoring:
+{{- if $monitorPod.enabled }}
+  - PodMonitor/{{ default $name $monitorPod.name }}
+{{- end }}
+{{- if $monitorService.enabled }}
+  - ServiceMonitor/{{ default $name $monitorService.name }}
+{{- end }}
+{{- end }}
+{{- if $replicas }}
+
+Replicas: {{ $replicas }}
 {{- end }}
 
-Release:   {{ .Release.Name }}
-Namespace: {{ .Release.Namespace }}
-Chart:     {{ include "generic-app.chart" . }}
-Workload:  {{ include "generic-app.workloadKind" . }}
-{{- if $hpa.enabled }}
-Replicas:  {{ default 1 $hpa.minReplicas }}-{{ default 5 $hpa.maxReplicas }} (managed by HorizontalPodAutoscaler)
-{{- else if eq (include "generic-app.workloadKind" .) "StatefulSet" }}
-Replicas:  {{ default 2 $sts.replicas }}
-{{- else }}
-Replicas:  {{ default 2 $dep.replicas }}
-{{- end }}
-{{- with (first (default (list) (default dict (default dict .Values.podTemplate).spec).containers)) }}
-Image:     {{ .image }}
-{{- end }}
+Controllers:
+  - PodDisruptionBudget   : {{ if .Values.podDisruptionBudget.enabled }}enabled{{ else }}disabled{{ end }}
+  - HorizontalPodAutoscaler: {{ if .Values.horizontalPodAutoscaler.enabled }}enabled{{ else }}disabled{{ end }}
+{{- if and .Values.horizontalPodAutoscaler.enabled $replicas }}
 
-{{- range $s := .Values.services }}
-{{- with (first (default (list) $s.ports)) }}
-Service:   {{ include "generic-app.resourceName" (dict "root" $ "name" $s.name) }}.{{ $.Release.Namespace }}.svc:{{ .port }}
+WARNING: horizontalPodAutoscaler 已启用，workload.spec.replicas（当前 {{ $replicas }}）会被 HPA 接管，
+每次 helm upgrade 都会把副本数重置为该值；建议移除 workload.spec.replicas。
 {{- end }}
-{{- end }}
-{{- if eq (include "generic-app.workloadKind" .) "StatefulSet" }}
-Service:   {{ include "generic-app.headlessServiceName" . }}.{{ .Release.Namespace }}.svc (headless)
-{{- end }}
+{{- if or .Values.checksum.configMap .Values.checksum.secret }}
 
-{{- range $ing := .Values.ingresses }}
-{{- range $rule := default (list) $ing.spec.rules }}
-{{- with $rule.host }}
-Ingress:   {{ . }}
-{{- end }}
-{{- end }}
-{{- end }}
-{{- $seen := dict }}
-{{- range $route := .Values.httpRoutes }}
-{{- range $route.spec.hostnames }}
-{{- if not (hasKey $seen .) }}
-{{- $_ := set $seen . true }}
-HTTPRoute: {{ . }}
-{{- end }}
-{{- end }}
-{{- end }}
-{{- if $m.enabled }}
-{{- if eq (default "service" $m.type) "service" }}
-Monitoring: ServiceMonitor
-{{- else }}
-Monitoring: PodMonitor
-{{- end }}
+Checksum annotations:
+  - configmap: {{ .Values.checksum.configMap }}
+  - secret   : {{ .Values.checksum.secret }}
 {{- end }}

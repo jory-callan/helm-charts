@@ -1,41 +1,76 @@
 {{- include "generic-app.validate" . -}}
-{{- if eq (include "generic-app.workloadKind" .) "StatefulSet" }}
-{{- $sts := default dict .Values.statefulset -}}
-{{- $hpa := default dict .Values.horizontalPodAutoscaler -}}
-{{- $replicas := 2 -}}
-{{- if not (kindIs "invalid" $sts.replicas) -}}{{- $replicas = $sts.replicas -}}{{- end }}
+{{- if eq .Values.workload.kind "StatefulSet" }}
+{{- $headless := (default dict .Values.workload.spec).serviceName | default (printf "%s-headless" (include "generic-app.name" .)) }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ include "generic-app.fullname" . }}
+  name: {{ include "generic-app.name" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "generic-app.labels" . | nindent 4 }}
-  {{- $ann := include "generic-app.annotations" (dict "root" . "extra" dict) }}
-  {{- with $ann }}
+  {{- with .Values.common.annotations }}
   annotations:
-    {{- . | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  serviceName: {{ include "generic-app.headlessServiceName" . }}
-  {{- if not $hpa.enabled }}
-  replicas: {{ $replicas }}
+  {{- $spec := deepCopy (.Values.workload.spec | default dict) }}
+  {{- $_ := unset $spec "selector" }}
+  {{- $_ := unset $spec "template" }}
+  {{- if not $spec.serviceName }}
+  {{- $_ := set $spec "serviceName" $headless }}
   {{- end }}
-  podManagementPolicy: {{ default "OrderedReady" $sts.podManagementPolicy }}
+  {{- with $spec }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
   selector:
     matchLabels:
       {{- include "generic-app.selectorLabels" . | nindent 6 }}
-  {{- with $sts.updateStrategy }}
-  updateStrategy:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  {{- with $sts.persistentVolumeClaimRetentionPolicy }}
-  persistentVolumeClaimRetentionPolicy:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
   template:
-    {{- include "generic-app.podTemplate" . | nindent 4 }}
-  {{- with $sts.volumeClaimTemplates }}
-  volumeClaimTemplates:
+    metadata:
+      labels:
+        {{- include "generic-app.labels" . | nindent 8 }}
+      {{- $annotations := deepCopy (.Values.common.annotations | default dict) }}
+      {{- if .Values.checksum.configMap }}
+      {{- $_ := set $annotations "pod-checksum/configmap" (include (print $.Template.BasePath "/configmap.yaml") . | sha256sum) }}
+      {{- end }}
+      {{- if .Values.checksum.secret }}
+      {{- $_ := set $annotations "pod-checksum/secret" (include (print $.Template.BasePath "/secret.yaml") . | sha256sum) }}
+      {{- end }}
+      {{- with $annotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- $podSpec := deepCopy (.Values.podTemplate.spec | default dict) }}
+      {{- if and .Values.serviceAccount.enabled (not $podSpec.serviceAccountName) }}
+      {{- $_ := set $podSpec "serviceAccountName" (default (include "generic-app.name" .) .Values.serviceAccount.name) }}
+      {{- end }}
+      {{- with $podSpec }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
+{{- $exists := false }}
+{{- range $svc := .Values.services }}
+{{- if and $svc.enabled (eq $svc.name $headless) }}
+{{- $exists = true }}
+{{- end }}
+{{- end }}
+{{- if not $exists }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $headless }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "generic-app.labels" . | nindent 4 }}
+  {{- with .Values.common.annotations }}
+  annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "generic-app.selectorLabels" . | nindent 4 }}
+{{- end }}
 {{- end }}

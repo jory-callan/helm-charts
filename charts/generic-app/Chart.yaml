@@ -1,11 +1,5 @@
 apiVersion: v2
 name: generic-app
-description: Generic Kubernetes application chart (Deployment or StatefulSet, Ingress or Gateway API HTTPRoute, Prometheus ServiceMonitor or PodMonitor, ConfigMap/Secret mounts).
+description: general workload chart for injecting metadata
 type: application
-version: 0.4.0
-keywords:
-  - generic
-  - application
-  - deployment
-  - statefulset
-  - helm
+version: 1.0.1

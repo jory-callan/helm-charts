@@ -1,0 +1,23 @@
+{{- if .Values.horizontalPodAutoscaler.enabled }}
+{{- $spec := deepCopy (.Values.horizontalPodAutoscaler.spec | default dict) }}
+{{- $_ := unset $spec "scaleTargetRef" }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "generic-app.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "generic-app.labels" . | nindent 4 }}
+  {{- with .Values.common.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: {{ .Values.workload.kind }}
+    name: {{ include "generic-app.name" . }}
+  {{- with $spec }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}

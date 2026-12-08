@@ -1,21 +1,23 @@
-{{- range $cm := .Values.configMaps }}
-{{- if and (ne $cm.enabled false) (not $cm.existingName) $cm.files }}
+{{- range $item := .Values.configMaps }}
+{{- if $item.enabled }}
+{{- $body := deepCopy $item }}
+{{- $_ := unset $body "name" }}
+{{- $_ := unset $body "enabled" }}
+{{- $_ := unset $body "annotations" }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ printf "%s-%s" (include "generic-app.fullname" $) $cm.name }}
+  name: {{ $item.name }}
+  namespace: {{ $.Release.Namespace }}
   labels:
     {{- include "generic-app.labels" $ | nindent 4 }}
-  {{- $ann := include "generic-app.annotations" (dict "root" $ "extra" dict) }}
-  {{- with $ann }}
+  {{- with merge (deepCopy ($item.annotations | default dict)) ($.Values.common.annotations | default dict) }}
   annotations:
-    {{- . | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
   {{- end }}
-data:
-  {{- range $f, $content := $cm.files }}
-  {{ $f }}: |
-    {{- $content | nindent 4 }}
-  {{- end }}
+{{- with $body }}
+{{- toYaml . | nindent 0 }}
+{{- end }}
 {{- end }}
 {{- end }}

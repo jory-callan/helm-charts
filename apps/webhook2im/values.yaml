@@ -1,8 +1,19 @@
-# webhook2im 部署 values（配合 charts/generic-app 使用）
-# 用法：helm install webhook2im ./charts/generic-app -f apps/webhook2im/values.yaml
+# webhook2im 部署 values（配合 charts/generic-app 1.0.1 使用）
+# 用法：helm install webhook2im ./charts/generic-app -n <namespace> -f apps/webhook2im/values.yaml
 
-# 固定资源名，保持与原 deploy 清单一致（webhook2im / webhook2im-config）。
-fullnameOverride: webhook2im
+# 应用名 / 版本（chart 必填）
+name: webhook2im
+appVersion: "1.1.0"
+
+# 清除 chart 自带示例的全局 labels / annotations
+common:
+  labels: null
+  annotations: null
+
+workload:
+  kind: Deployment
+  spec:
+    replicas: 2
 
 podTemplate:
   spec:
@@ -41,27 +52,40 @@ podTemplate:
             port: http
           initialDelaySeconds: 3
           periodSeconds: 10
+        # 新 chart 不再自动挂载，需显式声明（对应下方 secrets）
+        volumeMounts:
+          - name: config
+            mountPath: /app/config
+    volumes:
+      - name: config
+        secret:
+          secretName: webhook2im-config
 
-service:
-  ports:
-    - name: http
-      port: 80
-      targetPort: http
-      protocol: TCP
-    - name: metrics
-      port: 9090
-      targetPort: metrics
-      protocol: TCP
+# 清除 chart 自带的示例资源
+ingresses: []
+httpRoutes: []
+configMaps: []
+persistentVolumeClaims: []
 
-# 启用监控时抓取主进程汇总的指标端口
-monitor:
-  enabled: true
-  type: service
-  port: metrics
+services:
+  - name: webhook2im
+    enabled: true
+    spec:
+      type: ClusterIP
+      ports:
+        - name: http
+          port: 80
+          targetPort: http
+          protocol: TCP
+        - name: metrics
+          port: 9090
+          targetPort: metrics
+          protocol: TCP
 
 secrets:
-  - name: config
-    mountPath: /app/config
+  - name: webhook2im-config
+    enabled: true
+    type: Opaque
     stringData:
       config.yaml: |
         port: 3000
@@ -80,3 +104,36 @@ secrets:
             outputs:
               - type: feishu-text
                 webhook_url: "https://open.feishu.cn/open-apis/bot/v2/hook/your-feishu-webhook"
+
+# 本应用无 ConfigMap，只对 Secret 计算 checksum
+checksum:
+  configMap: false
+  secret: true
+
+# 沿用 chart 默认：PDB 开启（minAvailable: 1），HPA 关闭
+podDisruptionBudget:
+  enabled: true
+  spec:
+    minAvailable: 1
+
+horizontalPodAutoscaler:
+  enabled: false
+
+serviceAccount:
+  enabled: false
+
+# 抓取主进程汇总的指标端口
+monitor:
+  pod:
+    enabled: false
+  service:
+    enabled: true
+    spec:
+      endpoints:
+        - port: metrics
+          path: /metrics
+          interval: 30s
+
+banner:
+  enabled: true
+  message: "webhook2im deployed successfully"

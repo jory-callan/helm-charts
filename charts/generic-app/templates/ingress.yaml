@@ -1,16 +1,20 @@
-{{- range $ing := default (list) .Values.ingresses }}
+{{- range $item := .Values.ingresses }}
+{{- if $item.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "generic-app.resourceName" (dict "root" $ "name" $ing.name) }}
+  name: {{ $item.name }}
+  namespace: {{ $.Release.Namespace }}
   labels:
-    {{- include "generic-app.labelsWith" (dict "root" $ "extra" $ing.labels) | nindent 4 }}
-  {{- $ann := include "generic-app.annotations" (dict "root" $ "extra" $ing.annotations) }}
-  {{- with $ann }}
+    {{- include "generic-app.labels" $ | nindent 4 }}
+  {{- with merge (deepCopy ($item.annotations | default dict)) ($.Values.common.annotations | default dict) }}
   annotations:
-    {{- . | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  {{- toYaml $ing.spec | nindent 2 }}
+  {{- with $item.spec }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}
 {{- end }}

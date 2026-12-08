@@ -1,118 +1,245 @@
-# 通用应用部署 chart（与具体应用无关）
-# 除 podTemplate.spec.containers 外，所有字段均可省略；默认值由模板提供，不在本文件重复：
-#   workloadKind=Deployment、replicas=2、service.type=ClusterIP、Secret.type=Opaque、
-#   PDB enabled=true/minAvailable=1、HPA minReplicas=1/maxReplicas=5/CPU 80%。
+# 应用名（必填）
+# 同时作为 label app.kubernetes.io/name 和单例资源
+# （workload / ServiceAccount / PDB / HPA / monitor / headless）的 metadata.name。
+# 留空会直接渲染失败；services / ingresses / httpRoutes / configMaps /
+# secrets / persistentVolumeClaims 仍使用各自的 name。
+name: ""
 
-nameOverride: ""
-fullnameOverride: ""
+# 应用版本（必填）
+# 输出为 label app.kubernetes.io/version；留空会直接渲染失败。
+appVersion: ""
 
-# 应用到所有资源的额外标签/注解。
-# labels 中禁止出现 selector 保留键（app.kubernetes.io/name、app.kubernetes.io/instance）。
+# 全局追加的 labels / annotations
+# 默认 5 个 labels 由 chart 固定输出，禁止通过 common.labels 覆盖：
+#   app.kubernetes.io/name、app.kubernetes.io/instance、app.kubernetes.io/version、
+#   app.kubernetes.io/managed-by、helm.sh/chart
+# common.annotations 中 pod-checksum/configmap、pod-checksum/secret 为保留键。
+# 命中任一保留键会直接渲染失败，不会静默忽略。
 common:
   labels: {}
   annotations: {}
 
-# 配置变更时是否计算 checksum/config 触发滚动更新；应用支持热加载时保持 false。
-# rolloutOnConfigChange: false
+# 工作负载（chart 必须且只会渲染一个）
+# kind: 仅支持 Deployment / StatefulSet，其他值直接失败。
+# spec: 除 selector、template 外全部原样透传。
+workload:
+  kind: Deployment
+  spec:
+    replicas: 2
+    revisionHistoryLimit: 8
+    strategy:
+      type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 1
+        maxUnavailable: 0
 
-# Deployment 或 StatefulSet
-# workloadKind: Deployment
+# StatefulSet 示例
+# 未填写 serviceName 时自动注入 <name>-headless；
+# 并自动创建同名 headless Service；若 services 中已有同名条目则不再创建。
+# workload:
+#   kind: StatefulSet
+#   spec:
+#     serviceName: generic-app-headless
+#     replicas: 2
+#     podManagementPolicy: OrderedReady
+#     updateStrategy:
+#       type: RollingUpdate
+#     volumeClaimTemplates:
+#       - metadata:
+#           name: data
+#         spec:
+#           accessModes: ["ReadWriteOnce"]
+#           resources:
+#             requests:
+#               storage: 10Gi
 
-# ── Pod 模板（PodSpec 原样透传）────────────────────────
+# Pod 模板
+# 仅 spec 生效，原样透传给 Deployment/StatefulSet 的 spec.template.spec。
+# metadata 完全由 chart 生成（默认 labels + common.annotations + checksum），
+# 用户传入的 metadata 会被忽略。
+# 容器镜像、探针、资源、volumes 等全部自行填写；
+# serviceAccountName 在 serviceAccount.enabled 且未显式指定时自动注入。
 podTemplate:
   spec:
+    automountServiceAccountToken: false
     containers:
       - name: app
-        image: nginx:stable
-        ports:
-          - name: http
-            containerPort: 80
-            protocol: TCP
-# 其余 PodSpec 字段直接填写：resources / probes / env / securityContext / volumes /
-# initContainers / imagePullSecrets / nodeSelector / tolerations …
-# 配置了 mountPath 的 configMaps / secrets 会自动挂载到所有容器。
+        image: nginx:1.31
+        imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 256Mi
 
-# ── Service（数组，每项一个 Service，按 type 区分）────
-# name 省略 -> 资源名 <fullname>；否则 <fullname>-<name>。
+# 配置变更触发滚动更新
+# true 时对渲染后的 ConfigMap / Secret 求 sha256sum，注入 Pod 的注解：
+#   pod-checksum/configmap、pod-checksum/secret
+# 只有 enabled: true 的条目参与计算；应用支持热加载时保持 false。
+checksum:
+  configMap: true
+  secret: true
+
+# Service（数组，每项一个 Service）
+# name 直接作为 metadata.name。
+# 每项字段：name / enabled / annotations（可选）/ spec。
+# annotations 会与 common.annotations 合并，条目内优先。
+# spec.selector 由 chart 强制注入，传入会被忽略；其余字段原样透传。
+# 示例：
 # services:
-#   - name: ""
-#     type: ClusterIP
-#     annotations: {}
-#     labels: {}
-#     ports:
-#       - name: http
-#         port: 80
-#         targetPort: http
-#         protocol: TCP
+#   - name: generic-app-http
+#     enabled: true
+#     spec:
+#       type: ClusterIP
+#       ports:
+#         - name: http
+#           port: 80
+#           targetPort: http
+#         - name: metrics
+#           port: 9090
+#           targetPort: metrics
+services: []
 
-# ── Ingress（数组，spec 完全透传）──────────────────────
+# Ingress（数组）
+# name 直接作为 metadata.name；spec 完全透传。
+# annotations 会与 common.annotations 合并，条目内优先。
+# 示例：
 # ingresses:
-#   - name: main
-#     annotations: {}
-#     labels: {}
+#   - name: generic-app
+#     enabled: true
 #     spec:
 #       ingressClassName: nginx
 #       rules:
-#         - host: example.local
+#         - host: generic-app.shared.internal
 #           http:
 #             paths:
 #               - path: /
 #                 pathType: Prefix
 #                 backend:
 #                   service:
-#                     name: <fullname>
-#                     port: { name: http }
+#                     name: generic-app-http
+#                     port:
+#                       name: http
+ingresses: []
 
-# ── HTTPRoute（数组，spec 完全透传）────────────────────
+# HTTPRoute（数组，gateway.networking.k8s.io/v1）
+# name 直接作为 metadata.name；spec 完全透传（parentRefs、hostnames、rules 等）。
+# 示例：
 # httpRoutes:
-#   - name: main
+#   - name: generic-app
+#     enabled: true
 #     spec:
-#       parentRefs: [{ name: my-gateway, namespace: infra-gateway, sectionName: https }]
-#       hostnames: [example.local]
+#       parentRefs:
+#         - name: public-gateway
+#           namespace: gateway-system
+#       hostnames:
+#         - generic-app.shared.internal
 #       rules:
-#         - matches: [{ path: { type: PathPrefix, value: / } }]
-#           backendRefs: [{ name: <fullname>, port: 80 }]
+#         - backendRefs:
+#             - name: generic-app-http
+#               port: 80
+httpRoutes: []
 
-# ── ServiceAccount ─────────────────────────────────────
-# serviceAccount:
-#   create: true          # 默认 true
-#   name: ""
-#   annotations: {}
-#   automountServiceAccountToken: false
+# ConfigMap（数组）
+# name 直接作为 metadata.name。
+# data / binaryData / immutable 全部透传；不会自动挂载到 Pod，
+# 挂载方式在 podTemplate.spec.volumes / volumeMounts 中自行声明。
+# 示例：
+# configMaps:
+#   - name: generic-app-config
+#     enabled: true
+#     data:
+#       application.yaml: |
+#         server:
+#           port: 8080
+#         metrics:
+#           port: 9090
+#         logLevel: info
+configMaps: []
 
-# ── ConfigMap / Secret（数组）──────────────────────────
-# 每项：name / mountPath / subPath / existingName / enabled
-# Secret 额外支持 type（默认 Opaque）；stringData 原样透传。
-# configMaps: []
+# Secret（数组）
+# name 直接作为 metadata.name。
+# type / data / stringData / immutable 全部透传。
+# 示例：
 # secrets:
-#   - name: config
+#   - name: generic-app-credentials
+#     enabled: true
 #     type: Opaque
-#     mountPath: /app/config
 #     stringData:
-#       config.yaml: |
-#         key: value
+#       API_TOKEN: replace-me
+secrets: []
 
-# ── 监控（ServiceMonitor / PodMonitor）────────────────
-# enabled=true 时：type=service 需要 services 中存在名为 metrics 的端口（或显式 monitor.port）；
-# type=pod 取第一个容器的第一个端口名（或显式 monitor.port）。
-# monitor:
-#   enabled: true
-#   type: service
-#   port: metrics
-#   path: /metrics
-#   interval: 30s
+# 独立 PVC（数组）
+# name 直接作为 metadata.name；spec 完全透传。
+# StatefulSet 建议改用 workload.spec.volumeClaimTemplates。
+# 示例：
+# persistentVolumeClaims:
+#   - name: generic-app-data
+#     enabled: true
+#     spec:
+#       accessModes:
+#         - ReadWriteMany
+#       resources:
+#         requests:
+#           storage: 10Gi
+persistentVolumeClaims: []
 
-# ── PodDisruptionBudget / HPA ──────────────────────────
-# podDisruptionBudget:
-#   enabled: true         # 默认 true
-#   minAvailable: 1       # 默认 1；显式 maxUnavailable 时优先生效
+# PodDisruptionBudget（单实例）
+# 资源名使用 name；spec.selector 由 chart 强制注入，其余字段透传。
+podDisruptionBudget:
+  enabled: true
+  spec:
+    minAvailable: 1
+
+# HorizontalPodAutoscaler（单实例）
+# 资源名使用 name；scaleTargetRef 强制指向当前 workload。
+# 注意：Helm 每次 upgrade 会把 replicas 重置为 workload.spec.replicas，
+# 启用 HPA 时建议移除该字段，避免与 HPA 互相覆盖。
 # horizontalPodAutoscaler:
 #   enabled: false
-#   minReplicas: 1        # 默认 1
-#   maxReplicas: 5        # 默认 5
-#   metrics: []           # 留空默认 CPU 80%
+#   spec:
+#     minReplicas: 2
+#     maxReplicas: 4
+#     metrics:
+#       - type: Resource
+#         resource:
+#           name: cpu
+#           target:
+#             type: Utilization
+#             averageUtilization: 70
+horizontalPodAutoscaler: {}
 
-# ── banner ─────────────────────────────────────────────
+# ServiceAccount（单实例）
+# name 留空时使用应用名（.Values.name）。
+# enabled 时 Pod 的 serviceAccountName 会自动指向该 SA（除非 podTemplate 中显式指定）。
+# 除 enabled / name 外，其余字段（automountServiceAccountToken、
+# imagePullSecrets、secrets 等）原样透传。
+# serviceAccount:
+#   enabled: false
+#   automountServiceAccountToken: false
+serviceAccount: {}
+
+# 监控（PodMonitor / ServiceMonitor，各自独立开关）
+# 两者共用一套模板逻辑，kind 按 pod / service 区分。
+# 资源名留空时使用 name；spec.selector 由 chart 强制注入，其余字段透传。
+# 注意：使用前需集群已安装 Prometheus Operator CRD。
+# monitor:
+#   pod:
+#     enabled: false
+#     spec: {}
+#   service:
+#     enabled: false
+#     spec:
+#       endpoints:
+#         - port: metrics
+#           path: /metrics
+#           interval: 30s
+monitor: {}
+
+# 安装 / 升级后打印到控制台的消息
+# enabled: false 时不打印 banner，其余信息仍会输出。
 # banner:
 #   enabled: false
-#   message: ""
+#   message: "generic-app deployed successfully"
+banner: {}

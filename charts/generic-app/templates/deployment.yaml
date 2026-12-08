@@ -1,34 +1,47 @@
 {{- include "generic-app.validate" . -}}
-{{- if eq (include "generic-app.workloadKind" .) "Deployment" }}
-{{- $dep := default dict .Values.deployment -}}
-{{- $hpa := default dict .Values.horizontalPodAutoscaler -}}
-{{- $replicas := 2 -}}
-{{- if not (kindIs "invalid" $dep.replicas) -}}{{- $replicas = $dep.replicas -}}{{- end -}}
-{{- $history := 10 -}}
-{{- if not (kindIs "invalid" $dep.revisionHistoryLimit) -}}{{- $history = $dep.revisionHistoryLimit -}}{{- end }}
+{{- if eq .Values.workload.kind "Deployment" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "generic-app.fullname" . }}
+  name: {{ include "generic-app.name" . }}
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "generic-app.labels" . | nindent 4 }}
-  {{- $ann := include "generic-app.annotations" (dict "root" . "extra" dict) }}
-  {{- with $ann }}
+  {{- with .Values.common.annotations }}
   annotations:
-    {{- . | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  {{- if not $hpa.enabled }}
-  replicas: {{ $replicas }}
+  {{- $spec := deepCopy (.Values.workload.spec | default dict) }}
+  {{- $_ := unset $spec "selector" }}
+  {{- $_ := unset $spec "template" }}
+  {{- with $spec }}
+  {{- toYaml . | nindent 2 }}
   {{- end }}
-  revisionHistoryLimit: {{ $history }}
   selector:
     matchLabels:
       {{- include "generic-app.selectorLabels" . | nindent 6 }}
-  {{- with $dep.strategy }}
-  strategy:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
   template:
-    {{- include "generic-app.podTemplate" . | nindent 4 }}
+    metadata:
+      labels:
+        {{- include "generic-app.labels" . | nindent 8 }}
+      {{- $annotations := deepCopy (.Values.common.annotations | default dict) }}
+      {{- if .Values.checksum.configMap }}
+      {{- $_ := set $annotations "pod-checksum/configmap" (include (print $.Template.BasePath "/configmap.yaml") . | sha256sum) }}
+      {{- end }}
+      {{- if .Values.checksum.secret }}
+      {{- $_ := set $annotations "pod-checksum/secret" (include (print $.Template.BasePath "/secret.yaml") . | sha256sum) }}
+      {{- end }}
+      {{- with $annotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- $podSpec := deepCopy (.Values.podTemplate.spec | default dict) }}
+      {{- if and .Values.serviceAccount.enabled (not $podSpec.serviceAccountName) }}
+      {{- $_ := set $podSpec "serviceAccountName" (default (include "generic-app.name" .) .Values.serviceAccount.name) }}
+      {{- end }}
+      {{- with $podSpec }}
+      {{- toYaml . | nindent 6 }}
+      {{- end }}
 {{- end }}
